@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Traduction live</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+      body {
+        margin: 0;
+        background: #000;
+        color: #fff;
+        font: 20px system-ui;
+        padding: 12px;
+      }
+      input,
+      select,
+      button {
+        font: 16px system-ui;
+        padding: 10px;
+        margin: 3px 0;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      button {
+        background: #2a7;
+        color: #fff;
+        border: 0;
+        border-radius: 8px;
+      }
+      #out {
+        font-size: 30px;
+        line-height: 1.3;
+        margin-top: 12px;
+      }
+      #src {
+        color: #888;
+        font-size: 15px;
+        margin-top: 8px;
+      }
+      #st {
+        color: #fa0;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <input
+      id="k"
+      type="password"
+      placeholder="Clé API Google AI Studio (gratuite)"
+    />
+    <select id="l">
+      <option value="fr">→ Français</option>
+      <option value="en">→ English</option>
+      <option value="tr">→ Türkçe</option>
+      <option value="zh">→ 中文</option>
+      <option value="de">→ Deutsch</option>
+      <option value="it">→ Italiano</option>
+      <option value="es">→ Español</option>
+    </select>
+    <label
+      ><input id="snd" type="checkbox" style="width: auto" /> Jouer aussi la
+      voix traduite</label
+    >
+    <button id="b">▶ Démarrer</button>
+    <div id="st"></div>
+    <div id="out"></div>
+    <div id="src"></div>
+    <script>
+      const $ = (i) => document.getElementById(i),
+        st = (m) => ($("st").textContent = m);
+      let ws,
+        ctx,
+        stream,
+        node,
+        lock,
+        on = 0,
+        pt = 0;
+      $("k").value = localStorage.getItem("gk") || "";
+      const wl = `class P extends AudioWorkletProcessor{process(i){const c=i[0][0];if(c)this.port.postMessage(c.slice());return true}}registerProcessor('p',P)`;
+      function b64(u8) {
+        let s = "";
+        for (let i = 0; i < u8.length; i += 0x8000)
+          s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+        return btoa(s);
+      }
+      function play(b) {
+        if (!$("snd").checked) return;
+        const p = Uint8Array.from(atob(b), (c) => c.charCodeAt(0)),
+          s = new Int16Array(p.buffer),
+          f = new Float32Array(s.length);
+        s.forEach((v, i) => (f[i] = v / 32768));
+        const a = ctx.createBuffer(1, f.length, 24000);
+        a.copyToChannel(f, 0);
+        const n = ctx.createBufferSource();
+        n.buffer = a;
+        n.connect(ctx.destination);
+        pt = Math.max(pt, ctx.currentTime);
+        n.start(pt);
+        pt += a.duration;
+      }
+      async function start() {
+        const key = $("k").value.trim();
+        if (!key) return st("Colle ta clé API");
+        localStorage.setItem("gk", key);
+        try {
+          lock = await navigator.wakeLock?.request("screen");
+        } catch (e) {}
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+        });
+        ctx = new AudioContext({ sampleRate: 16000 });
+        await ctx.audioWorklet.addModule(
+          URL.createObjectURL(new Blob([wl], { type: "text/javascript" })),
+        );
+        node = new AudioWorkletNode(ctx, "p");
+        ctx.createMediaStreamSource(stream).connect(node);
+        let buf = [],
+          n = 0;
+        node.port.onmessage = (e) => {
+          if (!ws || ws.readyState !== 1 || !ws.ok) return;
+          buf.push(e.data);
+          n += e.data.length;
+          if (n >= 1600) {
+            const f = new Float32Array(n);
+            let o = 0;
+            buf.forEach((a) => {
+              f.set(a, o);
+              o += a.length;
+            });
+            buf = [];
+            n = 0;
+            const s = new Int16Array(f.length);
+            f.forEach((v, i) => (s[i] = Math.max(-1, Math.min(1, v)) * 32767));
+            ws.send(
+              JSON.stringify({
+                realtimeInput: {
+                  audio: {
+                    data: b64(new Uint8Array(s.buffer)),
+                    mimeType: "audio/pcm;rate=16000",
+                  },
+                },
+              }),
+            );
+          }
+        };
+        ws = new WebSocket(
+          "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" +
+            key,
+        );
+        ws.onopen = () => {
+          st("Connexion…");
+          ws.send(
+            JSON.stringify({
+              setup: {
+                model: "models/gemini-3.5-live-translate-preview",
+                generationConfig: {
+                  responseModalities: ["AUDIO"],
+                  inputAudioTranscription: {},
+                  outputAudioTranscription: {},
+                  translationConfig: {
+                    targetLanguageCode: $("l").value,
+                    echoTargetLanguage: true,
+                  },
+                },
+              },
+            }),
+          );
+        };
+        ws.onmessage = async (e) => {
+          const m = JSON.parse(
+            typeof e.data === "string" ? e.data : await e.data.text(),
+          );
+          if (m.setupComplete) {
+            ws.ok = 1;
+            st("🎤 Écoute… parle");
+            return;
+          }
+          const c = m.serverContent;
+          if (!c) return;
+          if (c.outputTranscription?.text)
+            $("out").textContent += c.outputTranscription.text;
+          if (c.inputTranscription?.text)
+            $("src").textContent += c.inputTranscription.text;
+          c.modelTurn?.parts?.forEach(
+            (p) => p.inlineData && play(p.inlineData.data),
+          );
+          if (c.turnComplete) {
+            $("out").textContent += "\n";
+            $("src").textContent += "\n";
+          }
+          const o = $("out");
+          if (o.textContent.length > 600)
+            o.textContent = o.textContent.slice(-400);
+        };
+        ws.onerror = () => st("Erreur de connexion (clé ? quota ?)");
+        ws.onclose = (ev) => {
+          st("Fermé " + (ev.reason || ev.code));
+          stop();
+        };
+      }
+      function stop() {
+        on = 0;
+        $("b").textContent = "▶ Démarrer";
+        ws && ws.close();
+        stream?.getTracks().forEach((t) => t.stop());
+        ctx?.close();
+        lock?.release();
+      }
+      $("out").style.whiteSpace = $("src").style.whiteSpace = "pre-wrap";
+      $("b").onclick = async () => {
+        if (on) return stop();
+        on = 1;
+        $("b").textContent = "⏹ Arrêter";
+        try {
+          await start();
+        } catch (e) {
+          st("Erreur: " + e.message);
+          stop();
+        }
+      };
+    </script>
+  </body>
+</html>
