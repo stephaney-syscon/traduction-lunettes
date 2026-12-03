@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sous-titres</title>
+    <meta name="viewport" content="width=600,height=600" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 600px;
+        height: 600px;
+        background: #000;
+        color: #fff;
+        overflow: hidden;
+        font: 36px/1.25 system-ui;
+      }
+      #t {
+        position: absolute;
+        bottom: 20px;
+        left: 20px;
+        right: 20px;
+        white-space: pre-wrap;
+      }
+      #s {
+        position: absolute;
+        top: 8px;
+        left: 20px;
+        font-size: 16px;
+        color: #888;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="s">Connexion…</div>
+    <div id="t"></div>
+    <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+    <script>
+      const t = new URLSearchParams(location.search).get("t"),
+        $ = (i) => document.getElementById(i);
+      let txt = "",
+        fs = 36;
+      const show = () => {
+        txt = txt.split("\n").slice(-4).join("\n").slice(-240);
+        $("t").textContent = txt;
+        $("t").style.fontSize = fs + "px";
+      };
+      const mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+      mq.on("connect", () => {
+        $("s").textContent = t ? "En attente…" : "Lien invalide";
+        t && mq.subscribe("traduc/" + t);
+      });
+      mq.on("error", (e) => ($("s").textContent = "Erreur " + e.message));
+      mq.on("message", (_, m) => {
+        const j = JSON.parse(m);
+        $("s").textContent = "";
+        txt += j.n ? "\n" : j.o || "";
+        show();
+      });
+      addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp") fs = Math.min(56, fs + 4);
+        if (e.key === "ArrowDown") fs = Math.max(24, fs - 4);
+        show();
+      });
+    </script>
+  </body>
+</html>

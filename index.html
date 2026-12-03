@@ -64,11 +64,28 @@
     >
     <button id="b">▶ Démarrer</button>
     <div id="st"></div>
+    <div
+      id="gl"
+      style="font-size: 12px; color: #8cf; word-break: break-all"
+    ></div>
     <div id="out"></div>
     <div id="src"></div>
+    <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
     <script>
       const $ = (i) => document.getElementById(i),
         st = (m) => ($("st").textContent = m);
+      const tp =
+          localStorage.gt ||
+          (localStorage.gt =
+            Math.random().toString(36).slice(2) +
+            Math.random().toString(36).slice(2)),
+        mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt"),
+        pub = (o) => mq.publish("traduc/" + tp, JSON.stringify(o));
+      $("gl").textContent =
+        "Lunettes : " +
+        location.href.replace(/[^/?#]*([?#].*)?$/, "") +
+        "glasses.html?t=" +
+        tp;
       let ws,
         ctx,
         stream,
@@ -178,8 +195,10 @@
           }
           const c = m.serverContent;
           if (!c) return;
-          if (c.outputTranscription?.text)
+          if (c.outputTranscription?.text) {
             $("out").textContent += c.outputTranscription.text;
+            pub({ o: c.outputTranscription.text });
+          }
           if (c.inputTranscription?.text)
             $("src").textContent += c.inputTranscription.text;
           c.modelTurn?.parts?.forEach(
@@ -188,6 +207,7 @@
           if (c.turnComplete) {
             $("out").textContent += "\n";
             $("src").textContent += "\n";
+            pub({ n: 1 });
           }
           const o = $("out");
           if (o.textContent.length > 600)
