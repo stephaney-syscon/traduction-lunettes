@@ -1,0 +1,214 @@
+<!doctype html> <meta charset="utf-8" /><title>Traduction lunettes</title>
+<meta name="viewport" content="width=600,height=600" />
+<style>
+  html,
+  body {
+    margin: 0;
+    width: 600px;
+    height: 600px;
+    background: #000;
+    color: #fff;
+    font: 36px system-ui;
+    overflow: hidden;
+  }
+  #t {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 48px;
+    white-space: pre-wrap;
+    line-height: 1.25;
+  }
+  #s {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 8px;
+    font-size: 22px;
+    color: #fa0;
+  }
+</style>
+<div id="t"></div>
+<div id="s"></div>
+<script>
+  // Clé : ouvrir une fois live.html#k=TACLE ; langue : ←/→ ; Entrée = start/stop ; ↑/↓ = taille ; &v=1 = voix
+  const $ = (i) => document.getElementById(i),
+    st = (m) => ($("s").textContent = m),
+    Q = new URLSearchParams(location.search);
+  const H = new URLSearchParams(location.hash.slice(1));
+  if (H.get("k")) {
+    localStorage.gk = H.get("k");
+    history.replaceState(0, "", location.pathname + location.search);
+  }
+  const L = ["fr", "en", "tr", "zh", "de", "it", "es"],
+    N = {
+      fr: "Français",
+      en: "English",
+      tr: "Türkçe",
+      zh: "中文",
+      de: "Deutsch",
+      it: "Italiano",
+      es: "Español",
+    };
+  let li = Math.max(0, L.indexOf(localStorage.gl || "fr")),
+    fs = 36,
+    ws,
+    ctx,
+    stream,
+    on = 0,
+    pt = 0,
+    txt = "";
+  const wl = `class P extends AudioWorkletProcessor{process(i){const c=i[0][0];if(c)this.port.postMessage(c.slice());return true}}registerProcessor('p',P)`;
+  const b64 = (u) => {
+    let s = "";
+    for (let i = 0; i < u.length; i += 32768)
+      s += String.fromCharCode.apply(null, u.subarray(i, i + 32768));
+    return btoa(s);
+  };
+  const show = () =>
+    ($("t").textContent = txt.split("\n").slice(-4).join("\n").slice(-240));
+  const idle = () => st("Entrée = start · ←→ → " + N[L[li]]);
+  function play(b) {
+    if (!Q.get("v")) return;
+    const s = new Int16Array(
+        Uint8Array.from(atob(b), (c) => c.charCodeAt(0)).buffer,
+      ),
+      a = ctx.createBuffer(1, s.length, 24000);
+    a.copyToChannel(
+      Float32Array.from(s, (v) => v / 32768),
+      0,
+    );
+    const n = ctx.createBufferSource();
+    n.buffer = a;
+    n.connect(ctx.destination);
+    pt = Math.max(pt, ctx.currentTime);
+    n.start(pt);
+    pt += a.duration;
+  }
+  async function start() {
+    const key = localStorage.gk;
+    if (!key) return st("Clé absente : ouvre live.html#k=CLÉ");
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+    });
+    ctx = new AudioContext({ sampleRate: 16000 });
+    await ctx.audioWorklet.addModule(
+      URL.createObjectURL(new Blob([wl], { type: "text/javascript" })),
+    );
+    const node = new AudioWorkletNode(ctx, "p");
+    ctx.createMediaStreamSource(stream).connect(node);
+    let buf = [],
+      n = 0;
+    node.port.onmessage = (e) => {
+      if (!ws || ws.readyState !== 1 || !ws.ok) return;
+      buf.push(e.data);
+      n += e.data.length;
+      if (n >= 1600) {
+        const f = new Float32Array(n);
+        let o = 0;
+        buf.forEach((a) => {
+          f.set(a, o);
+          o += a.length;
+        });
+        buf = [];
+        n = 0;
+        const s = Int16Array.from(
+          f,
+          (v) => Math.max(-1, Math.min(1, v)) * 32767,
+        );
+        ws.send(
+          JSON.stringify({
+            realtimeInput: {
+              audio: {
+                data: b64(new Uint8Array(s.buffer)),
+                mimeType: "audio/pcm;rate=16000",
+              },
+            },
+          }),
+        );
+      }
+    };
+    ws = new WebSocket(
+      "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" +
+        key,
+    );
+    ws.onopen = () => {
+      st("Connexion…");
+      ws.send(
+        JSON.stringify({
+          setup: {
+            model: "models/gemini-3.5-live-translate-preview",
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              translationConfig: {
+                targetLanguageCode: L[li],
+                echoTargetLanguage: true,
+              },
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+          },
+        }),
+      );
+    };
+    ws.onmessage = async (e) => {
+      const m = JSON.parse(
+        typeof e.data === "string" ? e.data : await e.data.text(),
+      );
+      if (m.setupComplete) {
+        ws.ok = 1;
+        st("🎤 " + N[L[li]]);
+        return;
+      }
+      const c = m.serverContent;
+      if (!c) return;
+      if (c.outputTranscription?.text) {
+        txt += c.outputTranscription.text;
+        show();
+      }
+      c.modelTurn?.parts?.forEach(
+        (p) => p.inlineData && play(p.inlineData.data),
+      );
+      if (c.turnComplete) {
+        txt += "\n";
+        show();
+      }
+    };
+    ws.onerror = () => st("Erreur connexion (clé/quota ?)");
+    ws.onclose = (ev) => {
+      st("Fermé " + (ev.reason || ev.code));
+      stop(1);
+    };
+  }
+  function stop(k) {
+    on = 0;
+    ws && ws.close();
+    stream?.getTracks().forEach((t) => t.stop());
+    ctx?.close();
+    k || idle();
+  }
+  async function toggle() {
+    if (on) return stop();
+    on = 1;
+    try {
+      await start();
+    } catch (e) {
+      st("Erreur: " + e.message);
+      stop(1);
+    }
+  }
+  addEventListener("keydown", (e) => {
+    if (e.key == "Enter") toggle();
+    else if (e.key == "ArrowLeft" || e.key == "ArrowRight") {
+      if (on) return;
+      li = (li + (e.key == "ArrowRight" ? 1 : L.length - 1)) % L.length;
+      localStorage.gl = L[li];
+      idle();
+    } else if (e.key == "ArrowUp" || e.key == "ArrowDown") {
+      fs = Math.max(24, Math.min(56, fs + (e.key == "ArrowUp" ? 4 : -4)));
+      $("t").style.fontSize = fs + "px";
+    }
+  });
+  addEventListener("click", toggle);
+  idle();
+</script>
