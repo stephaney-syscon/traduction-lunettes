@@ -20,7 +20,7 @@
       const $ = (i) => document.getElementById(i), st = (m) => ($("s").textContent = m),
         tk = new URLSearchParams(location.search).get("t");
       let txt = "", scr = "live", up = 0, cur = 0, sel = null, del = 0, sid = 0, last = 0;
-      const HI = () => JSON.parse(localStorage.gh || "[]"), W = (a) => (localStorage.gh = JSON.stringify(a.slice(0, 50))),
+      const HI = () => JSON.parse(localStorage.gh || "[]"), W = (a) => { try { localStorage.gh = JSON.stringify(a.slice(0, 50)); } catch (e) {} },
         fd = (ms) => new Date(ms).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
       function save() {
         const t = txt.trim();
@@ -62,7 +62,7 @@
           if (d) { cur += d; hist(); } else if (k == "Enter") detail(); else if (k == "ArrowLeft" || k == "Escape") live();
         } else if (scr == "det") {
           if (d) T.scrollTop += d * 150;
-          else if (k == "ArrowRight") { if (!del) { del = 1; st("→ encore = SUPPRIMER · ← annuler"); } else { W(HI().filter((x) => x.id != sel.id)); hist(); } }
+          else if (k == "ArrowRight") { if (!del) { del = 1; st("→ encore = SUPPRIMER · ← annuler"); } else { W(HI().filter((x) => x.id != sel.id)); if (sel.id == sid) { txt = ""; sid = 0; } hist(); } }
           else if (k == "ArrowLeft" || k == "Escape" || k == "Enter") { if (del) { del = 0; st("← garder · → supprimer"); } else hist(); }
         } else if (d) { T.scrollTop += d * 150; up = T.scrollTop + T.clientHeight < T.scrollHeight - 5 ? 1 : 0; }
         else if (k == "ArrowLeft") hist();
