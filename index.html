@@ -70,15 +70,14 @@
     ></div>
     <div id="out"></div>
     <div id="src"></div>
-    <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+    <script src="mqtt.min.js"></script>
     <script>
       const $ = (i) => document.getElementById(i),
         st = (m) => ($("st").textContent = m);
       const tp =
           localStorage.gt ||
           (localStorage.gt =
-            Math.random().toString(36).slice(2) +
-            Math.random().toString(36).slice(2)),
+            Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")),
         mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt"),
         pub = (o) => mq.publish("traduc/" + tp, JSON.stringify(o));
       $("gl").textContent =
