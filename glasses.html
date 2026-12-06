@@ -46,6 +46,7 @@
       }
       const mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
       mq.on("connect", () => { if (!/^[0-9a-f]{32}$/.test(tk)) return st("Lien invalide"); mq.subscribe("traduc/" + tk); live(); });
+      mq.on("close", () => { if (scr == "live") st("Relais injoignable, nouvel essai…"); });
       mq.on("error", (e) => st("Erreur " + e.message));
       mq.on("message", (_, m) => {
         let j; try { j = JSON.parse(m); } catch (e) { return; }   // message invalide : ignoré

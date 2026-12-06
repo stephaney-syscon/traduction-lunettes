@@ -80,6 +80,8 @@
             Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")),
         mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt"),
         pub = (o) => mq.publish("traduc/" + tp, JSON.stringify(o));
+      mq.on("connect", () => ($("gl").style.color = "#8cf"));
+      mq.on("close", () => ($("gl").style.color = "#f66")); // rouge = relais MQTT injoignable
       $("gl").textContent =
         "Lunettes : " +
         location.href.replace(/[^/?#]*([?#].*)?$/, "") +
