@@ -48,7 +48,8 @@
       mq.on("connect", () => { if (!tk) return st("Lien invalide"); mq.subscribe("traduc/" + tk); live(); });
       mq.on("error", (e) => st("Erreur " + e.message));
       mq.on("message", (_, m) => {
-        const j = JSON.parse(m), now = Date.now();
+        let j; try { j = JSON.parse(m); } catch (e) { return; }   // message invalide : ignoré
+        const now = Date.now();
         if (now - last > 600000) { txt = ""; sid = 0; }   // nouvelle séance après 10 min de silence
         last = now;
         txt += j.n ? "\n" : j.o || "";
