@@ -4,63 +4,67 @@
     <meta charset="utf-8" />
     <title>Sous-titres</title>
     <meta name="viewport" content="width=600,height=600" />
+    <meta name="mrbd-web-app-capable" content="yes" />
     <style>
-      html,
-      body {
-        margin: 0;
-        width: 600px;
-        height: 600px;
-        background: #000;
-        color: #fff;
-        overflow: hidden;
-        font: 36px/1.25 system-ui;
-      }
-      #t {
-        position: absolute;
-        bottom: 20px;
-        left: 20px;
-        right: 20px;
-        white-space: pre-wrap;
-      }
-      #s {
-        position: absolute;
-        top: 8px;
-        left: 20px;
-        font-size: 16px;
-        color: #888;
-      }
+      html, body { margin: 0; width: 600px; height: 600px; background: #000; color: #fff; overflow: hidden; font: 36px/1.25 system-ui; }
+      #t { position: absolute; top: 8px; bottom: 44px; left: 20px; right: 20px; overflow: hidden; white-space: pre-wrap; }
+      #s { position: absolute; bottom: 8px; left: 20px; right: 20px; font-size: 20px; color: #fa0; }
     </style>
   </head>
   <body>
-    <div id="s">Connexion…</div>
     <div id="t"></div>
+    <div id="s">Connexion…</div>
     <script src="mqtt.min.js"></script>
     <script>
-      const t = new URLSearchParams(location.search).get("t"),
-        $ = (i) => document.getElementById(i);
-      let txt = "",
-        fs = 36;
-      const show = () => {
-        txt = txt.split("\n").slice(-4).join("\n").slice(-240);
-        $("t").textContent = txt;
-        $("t").style.fontSize = fs + "px";
-      };
+      // Sous-titres reçus de l'iPhone (index.html). Direct : ↑↓ défiler, ← historique. Historique : ↑↓ choisir, Entrée ouvrir, ← retour. Fiche : ↑↓ défiler, ← garder, → supprimer (2 fois).
+      const $ = (i) => document.getElementById(i), st = (m) => ($("s").textContent = m),
+        tk = new URLSearchParams(location.search).get("t");
+      let txt = "", scr = "live", up = 0, cur = 0, sel = null, del = 0, sid = 0, last = 0;
+      const HI = () => JSON.parse(localStorage.gh || "[]"), W = (a) => (localStorage.gh = JSON.stringify(a.slice(0, 50))),
+        fd = (ms) => new Date(ms).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+      function save() {
+        const t = txt.trim();
+        if (!t) return;
+        const a = HI(), i = a.findIndex((e) => e.id == sid);
+        if (i < 0) { sid = Date.now(); a.unshift({ id: sid, n: "Traduction du " + fd(sid), t }); } else a[i].t = t;
+        W(a);
+      }
+      const body = (x) => { $("t").textContent = x; if (!up) $("t").scrollTop = 1e6; };
+      const live = () => { scr = "live"; up = 0; body(txt.slice(-20000)); st(txt ? "↑↓ défiler · ← historique" : "En attente…"); };
+      function hist() {
+        scr = "list"; up = 1;
+        const a = HI(); cur = Math.max(0, Math.min(cur, a.length - 1));
+        $("t").textContent = a.length ? a.map((e, i) => (i == cur ? "▶ " : "   ") + e.n).join("\n") : "Historique vide";
+        $("t").scrollTop = Math.max(0, cur - 5) * 45;
+        st("↑↓ choisir · Entrée ouvrir · ← retour");
+      }
+      function detail() {
+        const e = HI()[cur]; if (!e) return hist();
+        scr = "det"; sel = e; del = 0; up = 1;
+        $("t").textContent = e.n + "\n\n" + e.t; $("t").scrollTop = 0;
+        st("← garder · → supprimer · ↑↓ défiler");
+      }
       const mq = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
-      mq.on("connect", () => {
-        $("s").textContent = t ? "En attente…" : "Lien invalide";
-        t && mq.subscribe("traduc/" + t);
-      });
-      mq.on("error", (e) => ($("s").textContent = "Erreur " + e.message));
+      mq.on("connect", () => { if (!tk) return st("Lien invalide"); mq.subscribe("traduc/" + tk); live(); });
+      mq.on("error", (e) => st("Erreur " + e.message));
       mq.on("message", (_, m) => {
-        const j = JSON.parse(m);
-        $("s").textContent = "";
+        const j = JSON.parse(m), now = Date.now();
+        if (now - last > 600000) { txt = ""; sid = 0; }   // nouvelle séance après 10 min de silence
+        last = now;
         txt += j.n ? "\n" : j.o || "";
-        show();
+        save();
+        if (scr == "live") live();
       });
       addEventListener("keydown", (e) => {
-        if (e.key === "ArrowUp") fs = Math.min(56, fs + 4);
-        if (e.key === "ArrowDown") fs = Math.max(24, fs - 4);
-        show();
+        const k = e.key, T = $("t"), d = k == "ArrowUp" ? -1 : k == "ArrowDown" ? 1 : 0;
+        if (scr == "list") {
+          if (d) { cur += d; hist(); } else if (k == "Enter") detail(); else if (k == "ArrowLeft" || k == "Escape") live();
+        } else if (scr == "det") {
+          if (d) T.scrollTop += d * 150;
+          else if (k == "ArrowRight") { if (!del) { del = 1; st("→ encore = SUPPRIMER · ← annuler"); } else { W(HI().filter((x) => x.id != sel.id)); hist(); } }
+          else if (k == "ArrowLeft" || k == "Escape" || k == "Enter") { if (del) { del = 0; st("← garder · → supprimer"); } else hist(); }
+        } else if (d) { T.scrollTop += d * 150; up = T.scrollTop + T.clientHeight < T.scrollHeight - 5 ? 1 : 0; }
+        else if (k == "ArrowLeft") hist();
       });
     </script>
   </body>
