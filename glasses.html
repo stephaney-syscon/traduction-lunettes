@@ -54,7 +54,7 @@
         last = now;
         txt += j.n ? "\n" : j.o || "";
         save();
-        if (scr == "live") live();
+        if (scr == "live") { body(txt.slice(-20000)); st("↑↓ défiler · ← historique"); }   // sans live() : ne force plus le retour en bas
       });
       addEventListener("keydown", (e) => {
         const k = e.key, T = $("t"), d = k == "ArrowUp" ? -1 : k == "ArrowDown" ? 1 : 0;
