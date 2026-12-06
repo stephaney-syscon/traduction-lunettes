@@ -16,7 +16,9 @@
     position: absolute;
     left: 16px;
     right: 16px;
+    top: 8px;
     bottom: 48px;
+    overflow: hidden;
     white-space: pre-wrap;
     line-height: 1.25;
   }
@@ -32,7 +34,7 @@
 <div id="t"></div>
 <div id="s"></div>
 <script>
-  // Clé : ouvrir une fois live.html#k=TACLE ; langue : ←/→ ; Entrée = start/stop ; ↑/↓ = taille ; &v=1 = voix
+  // Clé : ouvrir une fois live.html#k=TACLE ; &v=1 = voix. Direct: Entrée start/stop, ←/→ langue (à l'arrêt), ↑/↓ défiler, ↓ à l'arrêt = Historique. Historique: ↑/↓ choisir, Entrée ouvrir, ← retour. Fiche: ↑/↓ défiler, ← garder, → supprimer (2 fois).
   const $ = (i) => document.getElementById(i),
     st = (m) => ($("s").textContent = m),
     Q = new URLSearchParams(location.search);
@@ -66,9 +68,47 @@
       s += String.fromCharCode.apply(null, u.subarray(i, i + 32768));
     return btoa(s);
   };
-  const show = () =>
-    ($("t").textContent = txt.split("\n").slice(-4).join("\n").slice(-240));
-  const idle = () => st("Entrée = start · ←→ → " + N[L[li]]);
+  let scr = "live", up = 0, cur = 0, sel = null, del = 0;
+  const HI = () => JSON.parse(localStorage.gh || "[]"),
+    W = (a) => (localStorage.gh = JSON.stringify(a)),
+    fd = (ms) => new Date(ms).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+  let sid = 0, t0 = 0;
+  function save() {
+    const t = txt.trim();
+    if (!t) return;
+    const a = HI(), i = a.findIndex((e) => e.id == sid);
+    if (i < 0) { sid = t0 = t0 || Date.now(); a.unshift({ id: sid, d: sid, l: L[li], n: "Traduction du " + fd(sid), t }); }
+    else a[i].t = t;
+    W(a.slice(0, 50));
+  }
+  const body = (x) => {
+    $("t").textContent = x;
+    $("t").scrollTop = up ? $("t").scrollTop : 1e6;
+  };
+  const show = () => body(txt.slice(-20000));
+  const idle = () => st("Entrée = start · ←→ " + N[L[li]] + " · ↓ historique");
+  function hist() {
+    scr = "list";
+    const a = HI();
+    cur = Math.max(0, Math.min(cur, a.length - 1));
+    up = 1;
+    $("t").textContent = a.length ? a.map((e, i) => (i == cur ? "▶ " : "   ") + e.n).join("\n") : "Historique vide";
+    $("t").scrollTop = Math.max(0, cur - 5) * 45;
+    st("↑↓ choisir · Entrée ouvrir · ← retour");
+  }
+  function detail() {
+    const e = HI()[cur];
+    if (!e) return hist();
+    scr = "det"; sel = e; del = 0; up = 1;
+    $("t").textContent = e.n + " (" + N[e.l] + ")\n\n" + e.t;
+    $("t").scrollTop = 0;
+    st("← garder · → supprimer · ↑↓ défiler");
+  }
+  function back() {
+    scr = "live"; up = 0; sel = null;
+    show();
+    on ? st("🎤 " + N[L[li]]) : idle();
+  }
   function play(b) {
     if (!Q.get("v")) return;
     const s = new Int16Array(
@@ -172,7 +212,8 @@
       );
       if (c.turnComplete) {
         txt += "\n";
-        show();
+        if (scr == "live") show();
+        save();
       }
     };
     ws.onerror = () => st("Erreur connexion (clé/quota ?)");
@@ -186,11 +227,15 @@
     ws && ws.close();
     stream?.getTracks().forEach((t) => t.stop());
     ctx?.close();
+    save();
     k || idle();
   }
   async function toggle() {
     if (on) return stop();
     on = 1;
+    txt = "";
+    sid = t0 = 0;
+    up = 0;
     try {
       await start();
     } catch (e) {
@@ -199,15 +244,27 @@
     }
   }
   addEventListener("keydown", (e) => {
-    if (e.key == "Enter") toggle();
-    else if (e.key == "ArrowLeft" || e.key == "ArrowRight") {
+    const k = e.key, T = $("t"), d = k == "ArrowUp" ? -1 : k == "ArrowDown" ? 1 : 0;
+    if (scr == "list") {
+      if (d) { cur += d; hist(); }
+      else if (k == "Enter") detail();
+      else if (k == "ArrowLeft" || k == "Escape") back();
+    } else if (scr == "det") {
+      if (d) T.scrollTop += d * 150;
+      else if (k == "ArrowRight") {
+        if (!del) { del = 1; st("→ encore = SUPPRIMER · ← annuler"); }
+        else { W(HI().filter((x) => x.id != sel.id)); hist(); }
+      } else if (k == "ArrowLeft" || k == "Escape" || k == "Enter") { if (del) { del = 0; st("← garder · → supprimer"); } else hist(); }
+    } else if (k == "Enter") toggle();
+    else if (k == "ArrowLeft" || k == "ArrowRight") {
       if (on) return;
-      li = (li + (e.key == "ArrowRight" ? 1 : L.length - 1)) % L.length;
+      li = (li + (k == "ArrowRight" ? 1 : L.length - 1)) % L.length;
       localStorage.gl = L[li];
       idle();
-    } else if (e.key == "ArrowUp" || e.key == "ArrowDown") {
-      fs = Math.max(24, Math.min(56, fs + (e.key == "ArrowUp" ? 4 : -4)));
-      $("t").style.fontSize = fs + "px";
+    } else if (d) {
+      if (!on && d > 0 && !up) return hist();
+      T.scrollTop += d * 150;
+      up = T.scrollTop + T.clientHeight < T.scrollHeight - 5 ? 1 : 0;
     }
   });
   addEventListener("click", toggle);
