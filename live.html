@@ -129,6 +129,8 @@
   async function start() {
     const key = localStorage.gk;
     if (!key) return st("Clé absente : ouvre live.html#k=CLÉ");
+    if (!navigator.mediaDevices?.getUserMedia || !(await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind == "audioinput"))
+      return st("Pas de micro dans le navigateur des lunettes : utilise index.html sur l'iPhone + glasses.html"), stop(1);
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
     });
